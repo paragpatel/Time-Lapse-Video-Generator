@@ -1,27 +1,26 @@
-FROM python:3.10-slim-bullseye
+FROM python:3.11-slim
 
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-        ffmpeg \
-        imagemagick \
-        fontconfig \
-        fonts-liberation \
-        fonts-dejavu-core && \
-    # Remove restrictive policies
-    sed -i '/<policy domain="path"/d' /etc/ImageMagick-6/policy.xml && \
-    sed -i '/<policy domain="coder"/d' /etc/ImageMagick-6/policy.xml && \
-    fc-cache -f -v && \
-    rm -rf /var/lib/apt/lists/*
-
+# Set working directory
 WORKDIR /app
 
-# Make sure create_video.sh is executable
-COPY create_video.sh .
-RUN chmod +x create_video.sh
+# Install system dependencies (FFmpeg)
+RUN apt-get update && apt-get install -y \
+    ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 
-# Copy other files if needed
+# Copy requirements and install Python dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY timelapse_moviepy.py .
 
-CMD ["python", "timelapse_moviepy.py"]
+# Copy the application script
+COPY create_video_optimized.py .
+
+# Create directories for input/output
+RUN mkdir -p /input /output /app/temp_stamped_images
+
+# Set environment variables
+ENV PYTHONUNBUFFERED=1
+
+# Default command (can be overridden)
+ENTRYPOINT ["python", "create_video_optimized.py"]
+CMD ["-i", "/input", "-o", "/output/timelapse_output.mp4"]

@@ -1,0 +1,33 @@
+version: '3.8'
+
+services:
+  video-creator:
+    build: .
+    container_name: timelapse-video-creator
+    volumes:
+      # Mount your input folder (images)
+      - ./input_images:/input:ro
+      # Mount your output folder (videos)
+      - ./output_videos:/output
+      # Optional: Mount temp directory for better performance
+      - ./temp:/app/temp_stamped_images
+    environment:
+      # Optional: Set Python to unbuffered mode for real-time logs
+      - PYTHONUNBUFFERED=1
+    # Override command to customize parameters
+    command: [
+      "-i", "/input",
+      "-o", "/output/timelapse.mp4",
+      "-p", "1000",        # 1 second per image
+      "-q", "720p",        # Quality: 480p, 720p, or 1080p
+      "-w", "4"            # Number of parallel workers
+    ]
+    # Resource limits (optional)
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 2G
+        reservations:
+          cpus: '2'
+          memory: 512M
