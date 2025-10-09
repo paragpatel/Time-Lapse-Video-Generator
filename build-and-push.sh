@@ -24,9 +24,9 @@ else
 fi
 
 # Build and push multi-arch image
-echo "🚧 Building and pushing $IMAGE_NAME:$TAG for linux/amd64..."
+echo "🚧 Building and pushing $IMAGE_NAME:$TAG for linux/amd64 and linux/arm64..."
 docker buildx build \
-  --platform linux/amd64 \
+  --platform linux/amd64,linux/arm64 \
   --tag "$IMAGE_NAME:$TAG" \
   --push \
   .

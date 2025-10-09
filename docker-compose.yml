@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   video-creator:
-    build: .
+    image: pegome/video-timelapse-creator:latest
     container_name: timelapse-video-creator
     volumes:
       # Mount your input folder (images)

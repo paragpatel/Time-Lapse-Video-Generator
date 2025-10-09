@@ -1,6 +1,8 @@
-# Video Creation Scripts
+# Video Timelapse Creator 🎬
 
-This repository contains scripts for creating timelapse videos from timestamped image sequences.
+Create timelapse videos from timestamped images with optimized parallel processing.
+
+**Docker Hub:** https://hub.docker.com/r/pegome/video-timelapse-creator
 
 ## 📁 Files
 
@@ -13,19 +15,33 @@ This repository contains scripts for creating timelapse videos from timestamped 
 - **`OPTIMIZATION_COMPARISON.md`** - Detailed performance analysis
 - **`README.md`** - This file
 
-## 🚀 Quick Start
+## 🚀 Quick Start (Docker - One Line!)
 
-### Installation
+Create a timelapse video in one command:
+
 ```bash
-pip install Pillow tqdm
+docker run --rm \
+  -v "$(pwd)/your_images:/input:ro" \
+  -v "$(pwd)/output:/output" \
+  pegome/video-timelapse-creator:latest \
+  -i /input -o /output/timelapse.mp4 -q 720p
 ```
 
-### Basic Usage
+Replace `your_images` with your folder containing timestamped images.
+
+### Local Python Usage
+
+**Installation:**
+```bash
+pip install Pillow tqdm psutil
+```
+
+**Basic Usage:**
 ```bash
 python create_video_optimized.py -i <input_folder> -o <output.mp4> -p <pause_ms> -q <quality>
 ```
 
-### Example
+**Example:**
 ```bash
 # Create 720p video with 1 second per image
 python create_video_optimized.py -i ~/Photos -o timelapse.mp4 -p 1000 -q 720p
@@ -39,6 +55,45 @@ python create_video_optimized.py -i ~/Photos -o timelapse.mp4 -p 1000 -q 720p
 | `-o` | Output video file | `timelapse_output.mp4` |
 | `-p` | Duration per image (ms) | `1000` |
 | `-q` | Resolution | `720p` (480p/720p/1080p) |
+| `-w` | Number of parallel workers | All CPU cores |
+
+## 🐳 Docker Usage Examples
+
+### Fast timelapse (0.5 seconds per image)
+```bash
+docker run --rm \
+  -v "$(pwd)/images:/input:ro" \
+  -v "$(pwd)/output:/output" \
+  pegome/video-timelapse-creator:latest \
+  -i /input -o /output/fast.mp4 -p 500
+```
+
+### High quality 1080p video
+```bash
+docker run --rm \
+  -v "$(pwd)/images:/input:ro" \
+  -v "$(pwd)/output:/output" \
+  pegome/video-timelapse-creator:latest \
+  -i /input -o /output/hd.mp4 -q 1080p
+```
+
+### With Docker Compose
+Create `docker-compose.yml`:
+```yaml
+version: '3.8'
+services:
+  video-creator:
+    image: pegome/video-timelapse-creator:latest
+    volumes:
+      - ./input_images:/input:ro
+      - ./output_videos:/output
+    command: ["-i", "/input", "-o", "/output/timelapse.mp4", "-q", "720p"]
+```
+
+Then run:
+```bash
+docker-compose up
+```
 
 ## 📸 Image Requirements
 
