@@ -78,20 +78,42 @@ def add_timestamp_to_image(image_path, timestamp_text, target_size, output_path)
         if img.mode != 'RGB':
             img = img.convert('RGB')
 
-        # Resize image to target resolution while maintaining aspect ratio
-        # Use LANCZOS for high-quality resampling (compatible with older Pillow versions)
-        try:
-            # Pillow >= 10.0.0
-            img.thumbnail(target_size, Image.Resampling.LANCZOS)
-        except AttributeError:
-            # Pillow < 10.0.0
-            img.thumbnail(target_size, Image.LANCZOS)
+        # Resize to fill target resolution while maintaining aspect ratio
+        # Calculate scaling to fill the entire frame
+        img_aspect = img.width / img.height
+        target_aspect = target_size[0] / target_size[1]
 
-        # Create a new image with the target size and paste the resized image centered
+        if img_aspect > target_aspect:
+            # Image is wider - scale based on height
+            new_height = target_size[1]
+            new_width = int(new_height * img_aspect)
+        else:
+            # Image is taller or same - scale based on width
+            new_width = target_size[0]
+            new_height = int(new_width / img_aspect)
+
+        # Resize image to fill dimensions
+        try:
+            img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+        except AttributeError:
+            img = img.resize((new_width, new_height), Image.LANCZOS)
+
+        # Crop to exact target size (center crop)
         final_img = Image.new('RGB', target_size, (0, 0, 0))
-        offset_x = (target_size[0] - img.width) // 2
-        offset_y = (target_size[1] - img.height) // 2
-        final_img.paste(img, (offset_x, offset_y))
+        offset_x = (new_width - target_size[0]) // 2
+        offset_y = (new_height - target_size[1]) // 2
+
+        # If image is smaller than target, center it
+        if new_width < target_size[0] or new_height < target_size[1]:
+            paste_x = (target_size[0] - new_width) // 2
+            paste_y = (target_size[1] - new_height) // 2
+            final_img.paste(img, (paste_x, paste_y))
+        else:
+            # Crop from center
+            cropped = img.crop((offset_x, offset_y,
+                               offset_x + target_size[0],
+                               offset_y + target_size[1]))
+            final_img = cropped
 
         # Add timestamp overlay
         draw = ImageDraw.Draw(final_img, 'RGBA')
