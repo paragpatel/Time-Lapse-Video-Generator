@@ -1,0 +1,35 @@
+version: '3.8'
+
+services:
+  audio-sync-video-creator:
+    image: pegome/video-timelapse-creator:latest
+    container_name: audio-sync-video-creator
+    volumes:
+      # Mount your input folder (audio files)
+      - ./input_audio:/audio:ro
+      # Mount your output folder (videos)
+      - ./output_videos:/output
+      # Optional: Mount temp directories for better performance
+      - ./temp:/app/temp_stamped_images
+      - ./temp_audio:/app/temp_audio_segments
+    environment:
+      # Optional: Set Python to unbuffered mode for real-time logs
+      - PYTHONUNBUFFERED=1
+    # Override entrypoint to use audio sync script
+    entrypoint: ["python", "create_video_audio_sync.py"]
+    # Override command to customize parameters
+    command: [
+      "-a", "/audio",
+      "-o", "/output/audio_synced_video.mp4",
+      "-q", "720p",        # Quality: 480p, 720p, or 1080p
+      "-w", "4"            # Number of parallel workers
+    ]
+    # Resource limits (optional)
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 2G
+        reservations:
+          cpus: '2'
+          memory: 512M

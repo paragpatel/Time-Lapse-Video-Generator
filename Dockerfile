@@ -12,11 +12,13 @@ RUN apt-get update && apt-get install -y \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy the application script
+# Copy the application scripts
 COPY create_video_optimized.py .
+COPY create_video_audio_sync.py .
+COPY video_common.py .
 
 # Create directories for input/output
-RUN mkdir -p /input /output /app/temp_stamped_images
+RUN mkdir -p /input /output /app/temp_stamped_images /app/temp_audio_segments
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1
