@@ -13,6 +13,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy the application scripts
+COPY create_video.py .
 COPY create_video_optimized.py .
 COPY create_video_audio_sync.py .
 COPY video_common.py .
@@ -24,5 +25,6 @@ RUN mkdir -p /input /output /app/temp_stamped_images /app/temp_audio_segments
 ENV PYTHONUNBUFFERED=1
 
 # Default command (can be overridden)
-ENTRYPOINT ["python", "create_video_optimized.py"]
-CMD ["-i", "/input", "-o", "/output/timelapse_output.mp4"]
+# Uses intelligent auto-detection for images or audio
+ENTRYPOINT ["python", "create_video.py"]
+CMD ["-i", "/input", "-o", "/output/output.mp4", "-q", "720p"]
