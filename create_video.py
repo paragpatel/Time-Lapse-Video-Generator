@@ -144,7 +144,9 @@ Examples:
             output_file=args.output,
             pause_ms=args.pause,
             quality=args.quality,
-            max_workers=args.workers
+            max_workers=args.workers,
+            max_upscale=2.0,  # Limit upscaling to 2x
+            auto_resolution=True  # Enable auto-resolution detection
         )
     elif mode == 'audio':
         create_audio_synced_video(

@@ -104,7 +104,8 @@ def load_font(size=FONT_SIZE_SMALL):
 
 # --- Image Processing ---
 def create_frame_with_timestamp(image_path, timestamp_text, target_resolution,
-                                position='bottom-right', font_size=FONT_SIZE_SMALL):
+                                position='bottom-right', font_size=FONT_SIZE_SMALL,
+                                max_upscale=2.0):
     """
     Creates a frame from an image with a timestamp overlay.
 
@@ -114,6 +115,7 @@ def create_frame_with_timestamp(image_path, timestamp_text, target_resolution,
         target_resolution: (width, height) tuple
         position: 'bottom-right' or 'center'
         font_size: Font size for timestamp
+        max_upscale: Maximum upscaling factor allowed (default: 2.0)
 
     Returns:
         PIL Image object
@@ -128,42 +130,65 @@ def create_frame_with_timestamp(image_path, timestamp_text, target_resolution,
     if img.mode != 'RGB':
         img = img.convert('RGB')
 
-    # Resize to fill target resolution while maintaining aspect ratio
-    # Calculate scaling to fill the entire frame
-    img_aspect = img.width / img.height
-    target_aspect = target_resolution[0] / target_resolution[1]
+    # Calculate upscale factors
+    width_scale = target_resolution[0] / img.width
+    height_scale = target_resolution[1] / img.height
+    max_scale = max(width_scale, height_scale)
 
-    if img_aspect > target_aspect:
-        # Image is wider - scale based on height
-        new_height = target_resolution[1]
-        new_width = int(new_height * img_aspect)
-    else:
-        # Image is taller or same - scale based on width
-        new_width = target_resolution[0]
-        new_height = int(new_width / img_aspect)
+    # Determine scaling strategy based on upscale factor
+    if max_scale > max_upscale:
+        # Limit upscaling to max_upscale, then letterbox
+        # Scale to max allowed size maintaining aspect ratio
+        scale_factor = min(max_upscale, width_scale, height_scale)
+        new_width = int(img.width * scale_factor)
+        new_height = int(img.height * scale_factor)
 
-    # Resize image to fill dimensions
-    try:
-        img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
-    except AttributeError:
-        img = img.resize((new_width, new_height), Image.LANCZOS)
+        try:
+            img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+        except AttributeError:
+            img = img.resize((new_width, new_height), Image.LANCZOS)
 
-    # Crop to exact target size (center crop)
-    final_img = Image.new('RGB', target_resolution, (0, 0, 0))
-    offset_x = (new_width - target_resolution[0]) // 2
-    offset_y = (new_height - target_resolution[1]) // 2
-
-    # If image is smaller than target, center it
-    if new_width < target_resolution[0] or new_height < target_resolution[1]:
+        # Center the scaled image in target resolution (letterbox)
+        final_img = Image.new('RGB', target_resolution, (0, 0, 0))
         paste_x = (target_resolution[0] - new_width) // 2
         paste_y = (target_resolution[1] - new_height) // 2
         final_img.paste(img, (paste_x, paste_y))
     else:
-        # Crop from center
-        cropped = img.crop((offset_x, offset_y,
-                           offset_x + target_resolution[0],
-                           offset_y + target_resolution[1]))
-        final_img = cropped
+        # Original scale-to-fill logic (upscaling is acceptable)
+        img_aspect = img.width / img.height
+        target_aspect = target_resolution[0] / target_resolution[1]
+
+        if img_aspect > target_aspect:
+            # Image is wider - scale based on height
+            new_height = target_resolution[1]
+            new_width = int(new_height * img_aspect)
+        else:
+            # Image is taller or same - scale based on width
+            new_width = target_resolution[0]
+            new_height = int(new_width / img_aspect)
+
+        # Resize image to fill dimensions
+        try:
+            img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+        except AttributeError:
+            img = img.resize((new_width, new_height), Image.LANCZOS)
+
+        # Crop to exact target size (center crop)
+        final_img = Image.new('RGB', target_resolution, (0, 0, 0))
+        offset_x = (new_width - target_resolution[0]) // 2
+        offset_y = (new_height - target_resolution[1]) // 2
+
+        # If image is smaller than target, center it
+        if new_width < target_resolution[0] or new_height < target_resolution[1]:
+            paste_x = (target_resolution[0] - new_width) // 2
+            paste_y = (target_resolution[1] - new_height) // 2
+            final_img.paste(img, (paste_x, paste_y))
+        else:
+            # Crop from center
+            cropped = img.crop((offset_x, offset_y,
+                               offset_x + target_resolution[0],
+                               offset_y + target_resolution[1]))
+            final_img = cropped
 
     # Add timestamp overlay
     draw = ImageDraw.Draw(final_img, 'RGBA')
@@ -221,3 +246,93 @@ def discover_image_files(folder_path):
     ]
     all_files.sort()
     return all_files
+
+
+# --- Resolution Detection ---
+def detect_source_resolution(image_files, sample_size=20):
+    """
+    Detects the average/common resolution of source images.
+
+    Args:
+        image_files: List of image file paths
+        sample_size: Number of images to sample (default: 20)
+
+    Returns:
+        Tuple (width, height) representing the common resolution
+    """
+    if not image_files:
+        return None
+
+    # Sample a subset of images
+    sample_count = min(sample_size, len(image_files))
+    sample_indices = [int(i * len(image_files) / sample_count) for i in range(sample_count)]
+
+    resolutions = []
+    for idx in sample_indices:
+        try:
+            with Image.open(image_files[idx]) as img:
+                resolutions.append((img.width, img.height))
+        except Exception:
+            continue
+
+    if not resolutions:
+        return None
+
+    # Find the most common resolution
+    from collections import Counter
+    most_common = Counter(resolutions).most_common(1)[0][0]
+    return most_common
+
+
+def calculate_smart_resolution(source_resolution, requested_quality, max_upscale=2.0):
+    """
+    Calculates the best output resolution based on source image size.
+    Prevents excessive upscaling by limiting to max_upscale factor.
+
+    Args:
+        source_resolution: (width, height) of source images
+        requested_quality: User's requested quality string (e.g., "720p")
+        max_upscale: Maximum upscaling factor allowed (default: 2.0)
+
+    Returns:
+        Tuple (width, height, adjusted_quality_str)
+    """
+    if source_resolution is None:
+        return get_target_resolution(requested_quality) + (requested_quality,)
+
+    src_width, src_height = source_resolution
+    target_resolution = get_target_resolution(requested_quality)
+    target_width, target_height = target_resolution
+
+    # Calculate upscale factors
+    width_scale = target_width / src_width
+    height_scale = target_height / src_height
+    max_scale = max(width_scale, height_scale)
+
+    # If upscaling is within limits, use requested resolution
+    if max_scale <= max_upscale:
+        return target_width, target_height, requested_quality
+
+    # Otherwise, scale down to respect max_upscale limit
+    new_width = int(src_width * max_upscale)
+    new_height = int(src_height * max_upscale)
+
+    # Round to nearest standard resolution
+    standard_resolutions = [
+        (426, 240, "240p"),
+        (640, 360, "360p"),
+        (854, 480, "480p"),
+        (1280, 720, "720p"),
+        (1920, 1080, "1080p"),
+    ]
+
+    # Find closest standard resolution that's smaller or equal
+    for std_width, std_height, quality_str in standard_resolutions:
+        if std_width <= new_width and std_height <= new_height:
+            best_res = (std_width, std_height, quality_str)
+
+    # If no standard resolution fits, use calculated dimensions
+    if 'best_res' not in locals():
+        best_res = (new_width, new_height, f"{new_height}p")
+
+    return best_res

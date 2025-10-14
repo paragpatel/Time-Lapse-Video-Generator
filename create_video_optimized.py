@@ -60,7 +60,7 @@ def get_memory_usage():
     return process.memory_info().rss / 1024 / 1024  # Convert bytes to MB
 
 # --- Function to Add Timestamp to Image ---
-def add_timestamp_to_image(image_path, timestamp_text, target_size, output_path):
+def add_timestamp_to_image(image_path, timestamp_text, target_size, output_path, max_upscale=2.0):
     """
     Opens an image, resizes it, adds a timestamp overlay, and saves it.
 
@@ -78,42 +78,64 @@ def add_timestamp_to_image(image_path, timestamp_text, target_size, output_path)
         if img.mode != 'RGB':
             img = img.convert('RGB')
 
-        # Resize to fill target resolution while maintaining aspect ratio
-        # Calculate scaling to fill the entire frame
-        img_aspect = img.width / img.height
-        target_aspect = target_size[0] / target_size[1]
+        # Calculate upscale factors
+        width_scale = target_size[0] / img.width
+        height_scale = target_size[1] / img.height
+        max_scale = max(width_scale, height_scale)
 
-        if img_aspect > target_aspect:
-            # Image is wider - scale based on height
-            new_height = target_size[1]
-            new_width = int(new_height * img_aspect)
-        else:
-            # Image is taller or same - scale based on width
-            new_width = target_size[0]
-            new_height = int(new_width / img_aspect)
+        # Determine scaling strategy based on upscale factor
+        if max_scale > max_upscale:
+            # Limit upscaling to max_upscale, then letterbox
+            scale_factor = min(max_upscale, width_scale, height_scale)
+            new_width = int(img.width * scale_factor)
+            new_height = int(img.height * scale_factor)
 
-        # Resize image to fill dimensions
-        try:
-            img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
-        except AttributeError:
-            img = img.resize((new_width, new_height), Image.LANCZOS)
+            try:
+                img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+            except AttributeError:
+                img = img.resize((new_width, new_height), Image.LANCZOS)
 
-        # Crop to exact target size (center crop)
-        final_img = Image.new('RGB', target_size, (0, 0, 0))
-        offset_x = (new_width - target_size[0]) // 2
-        offset_y = (new_height - target_size[1]) // 2
-
-        # If image is smaller than target, center it
-        if new_width < target_size[0] or new_height < target_size[1]:
+            # Center the scaled image in target resolution (letterbox)
+            final_img = Image.new('RGB', target_size, (0, 0, 0))
             paste_x = (target_size[0] - new_width) // 2
             paste_y = (target_size[1] - new_height) // 2
             final_img.paste(img, (paste_x, paste_y))
         else:
-            # Crop from center
-            cropped = img.crop((offset_x, offset_y,
-                               offset_x + target_size[0],
-                               offset_y + target_size[1]))
-            final_img = cropped
+            # Original scale-to-fill logic (upscaling is acceptable)
+            img_aspect = img.width / img.height
+            target_aspect = target_size[0] / target_size[1]
+
+            if img_aspect > target_aspect:
+                # Image is wider - scale based on height
+                new_height = target_size[1]
+                new_width = int(new_height * img_aspect)
+            else:
+                # Image is taller or same - scale based on width
+                new_width = target_size[0]
+                new_height = int(new_width / img_aspect)
+
+            # Resize image to fill dimensions
+            try:
+                img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+            except AttributeError:
+                img = img.resize((new_width, new_height), Image.LANCZOS)
+
+            # Crop to exact target size (center crop)
+            final_img = Image.new('RGB', target_size, (0, 0, 0))
+            offset_x = (new_width - target_size[0]) // 2
+            offset_y = (new_height - target_size[1]) // 2
+
+            # If image is smaller than target, center it
+            if new_width < target_size[0] or new_height < target_size[1]:
+                paste_x = (target_size[0] - new_width) // 2
+                paste_y = (target_size[1] - new_height) // 2
+                final_img.paste(img, (paste_x, paste_y))
+            else:
+                # Crop from center
+                cropped = img.crop((offset_x, offset_y,
+                                   offset_x + target_size[0],
+                                   offset_y + target_size[1]))
+                final_img = cropped
 
         # Add timestamp overlay
         draw = ImageDraw.Draw(final_img, 'RGBA')
@@ -165,7 +187,7 @@ def add_timestamp_to_image(image_path, timestamp_text, target_size, output_path)
 # --- Worker Function for Multiprocessing ---
 def process_image_worker(args):
     """Worker function to process a single image (for multiprocessing pool)."""
-    idx, full_path, target_resolution, temp_dir = args
+    idx, full_path, target_resolution, temp_dir, max_upscale = args
 
     filename = os.path.basename(full_path)
     timestamp_text = format_timestamp(filename)
@@ -178,7 +200,7 @@ def process_image_worker(args):
     output_path = os.path.join(temp_dir, output_filename)
 
     # Add timestamp to image
-    success, error_msg = add_timestamp_to_image(full_path, timestamp_text, target_resolution, output_path)
+    success, error_msg = add_timestamp_to_image(full_path, timestamp_text, target_resolution, output_path, max_upscale)
 
     if success:
         return (idx, True, None, output_path)
@@ -193,7 +215,7 @@ def print_stage_header(stage_num, total_stages, stage_name):
     print(f"{'='*60}")
 
 # --- Main Logic ---
-def create_timelapse(input_folder, output_file, pause_ms, quality, max_workers=None):
+def create_timelapse(input_folder, output_file, pause_ms, quality, max_workers=None, max_upscale=2.0, auto_resolution=True):
     TOTAL_STAGES = 4
     current_stage = 0
 
@@ -217,11 +239,49 @@ def create_timelapse(input_folder, output_file, pause_ms, quality, max_workers=N
 
     # Setup variables
     duration = pause_ms / 1000.0
-    target_resolution = get_target_resolution(quality)
+
+    # Detect source resolution if auto_resolution is enabled
+    source_resolution = None
+    if auto_resolution:
+        image_extensions = ('.jpg', '.jpeg', '.png')
+        all_files = [
+            os.path.join(input_folder, f)
+            for f in os.listdir(input_folder)
+            if f.lower().endswith(image_extensions)
+        ]
+        all_files.sort()
+
+        if all_files:
+            from video_common import detect_source_resolution, calculate_smart_resolution
+            source_resolution = detect_source_resolution(all_files, sample_size=20)
+
+            if source_resolution:
+                print(f"Detected source resolution: {source_resolution[0]}x{source_resolution[1]}")
+
+                # Calculate smart resolution
+                smart_width, smart_height, adjusted_quality = calculate_smart_resolution(
+                    source_resolution, quality, max_upscale
+                )
+
+                if adjusted_quality != quality:
+                    print(f"⚠️  Adjusted resolution from {quality} to {adjusted_quality}")
+                    print(f"   (Limiting upscale to {max_upscale}x to maintain quality and reduce file size)")
+                    quality = adjusted_quality
+                    target_resolution = (smart_width, smart_height)
+                else:
+                    target_resolution = get_target_resolution(quality)
+            else:
+                target_resolution = get_target_resolution(quality)
+    else:
+        target_resolution = get_target_resolution(quality)
+
     target_res_str = f"{target_resolution[0]}x{target_resolution[1]}"
 
     print(f"Duration per Image: {duration} seconds")
     print(f"Resolution: {target_res_str}")
+    if source_resolution:
+        upscale_factor = max(target_resolution[0] / source_resolution[0], target_resolution[1] / source_resolution[1])
+        print(f"Upscale factor: {upscale_factor:.2f}x (max: {max_upscale}x)")
 
     # STAGE 1: Preparation
     current_stage += 1
@@ -267,7 +327,7 @@ def create_timelapse(input_folder, output_file, pause_ms, quality, max_workers=N
 
     # Prepare arguments for multiprocessing
     worker_args = [
-        (idx, full_path, target_resolution, TEMP_STAMPED_DIR)
+        (idx, full_path, target_resolution, TEMP_STAMPED_DIR, max_upscale)
         for idx, full_path in enumerate(all_files)
     ]
 
